@@ -37,6 +37,23 @@ import { cn } from "cn";
 
 type FilterCategory = "all" | "fav" | "recent" | ToolCategory;
 
+const CATEGORY_ORDER: FilterCategory[] = [
+  "all",
+  "fav",
+  "recent",
+  "nav",
+  "cargo",
+  "admin",
+];
+
+function triggerHaptic(ms = 8) {
+  if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {}
+  }
+}
+
 export function NavToolsShell() {
   const [prefs, setPrefs] = useState<DashboardPrefs>({
     pinnedIds: ["job_planner", "tz_planner", "eta_calc"],
@@ -131,6 +148,8 @@ export function NavToolsShell() {
       const tool = TOOLS_REGISTRY.find((t) => t.id === toolId);
       if (!tool) return;
 
+      triggerHaptic(10);
+
       setPrefs((prev) => {
         const next: DashboardPrefs = {
           ...prev,
@@ -172,6 +191,7 @@ export function NavToolsShell() {
   );
 
   const minimizeToDashboard = useCallback(() => {
+    triggerHaptic(8);
     setIsInAppView(false);
     refreshStorageStats();
     if (typeof window !== "undefined" && window.location.hash) {
@@ -185,6 +205,7 @@ export function NavToolsShell() {
 
   const closeSession = useCallback(
     (toolId: string, switchIfActive = true) => {
+      triggerHaptic(6);
       setRunningIds((prev) => {
         const next = prev.filter((id) => id !== toolId);
         if (switchIfActive && activePrimaryId === toolId) {
@@ -207,6 +228,7 @@ export function NavToolsShell() {
   );
 
   const closeAllSessions = useCallback(() => {
+    triggerHaptic(10);
     setRunningIds([]);
     setActivePrimaryId(null);
     setActiveSplitId(null);
@@ -214,6 +236,7 @@ export function NavToolsShell() {
   }, []);
 
   const togglePin = useCallback((toolId: string) => {
+    triggerHaptic(8);
     setPrefs((prev) => {
       const exists = prev.pinnedIds.includes(toolId);
       const pinnedIds = exists
@@ -308,6 +331,7 @@ export function NavToolsShell() {
     searchQuery,
   ]);
 
+  // Browser back & horizontal category swipe on mobile dashboard
   useEffect(() => {
     const onPopState = () => {
       if (vesselModalOpen || backupModalOpen || tzModalOpen) {
@@ -321,60 +345,60 @@ export function NavToolsShell() {
       }
     };
     window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [isInAppView, vesselModalOpen, backupModalOpen, tzModalOpen]);
 
-    let startX = 0;
-    let startY = 0;
-    let startTime = 0;
-    let edgeCandidate = false;
+  // Dashboard horizontal swipe between categories on mobile
+  const swipeTouchRef = useRef<{ x: number; y: number; t: number } | null>(
+    null
+  );
 
-    const onTouchStart = (e: TouchEvent) => {
-      if (window.innerWidth > 768 || e.touches.length !== 1) {
-        edgeCandidate = false;
-        return;
-      }
-      startX = e.touches[0].clientX;
-      startY = e.touches[0].clientY;
-      startTime = Date.now();
-      edgeCandidate = startX <= 38;
+  const handleMainTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) {
+      swipeTouchRef.current = null;
+      return;
+    }
+    const target = e.target as HTMLElement;
+    if (target.closest("[data-no-swipe]")) {
+      swipeTouchRef.current = null;
+      return;
+    }
+    swipeTouchRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      t: Date.now(),
     };
+  };
 
-    const onTouchEnd = (e: TouchEvent) => {
-      if (
-        !edgeCandidate ||
-        window.innerWidth > 768 ||
-        !e.changedTouches.length
-      ) {
-        return;
-      }
-      edgeCandidate = false;
-      const dx = e.changedTouches[0].clientX - startX;
-      const dy = Math.abs(e.changedTouches[0].clientY - startY);
-      if (Date.now() - startTime <= 650 && dx >= 65 && dx > dy * 1.8) {
-        if (isInAppView) minimizeToDashboard();
-      }
-    };
+  const handleMainTouchEnd = (e: React.TouchEvent) => {
+    const start = swipeTouchRef.current;
+    swipeTouchRef.current = null;
+    if (!start || !e.changedTouches.length) return;
 
-    document.addEventListener("touchstart", onTouchStart, { passive: true });
-    document.addEventListener("touchend", onTouchEnd, { passive: true });
-    return () => {
-      window.removeEventListener("popstate", onPopState);
-      document.removeEventListener("touchstart", onTouchStart);
-      document.removeEventListener("touchend", onTouchEnd);
-    };
-  }, [
-    isInAppView,
-    minimizeToDashboard,
-    vesselModalOpen,
-    backupModalOpen,
-    tzModalOpen,
-  ]);
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = Math.abs(e.changedTouches[0].clientY - start.y);
+    const dt = Date.now() - start.t;
+
+    if (dt < 450 && Math.abs(dx) > 75 && Math.abs(dx) > dy * 2.2) {
+      const curIdx = CATEGORY_ORDER.indexOf(category);
+      if (dx < 0 && curIdx < CATEGORY_ORDER.length - 1) {
+        triggerHaptic(6);
+        setCategory(CATEGORY_ORDER[curIdx + 1]);
+      } else if (dx > 0 && curIdx > 0) {
+        triggerHaptic(6);
+        setCategory(CATEGORY_ORDER[curIdx - 1]);
+      }
+    }
+  };
 
   const toggleWatchMode = () => {
+    triggerHaptic(8);
     const next = applyWatchMode(watchMode === "night" ? "day" : "night");
     setWatchMode(next);
   };
 
   const toggleCompactGrid = () => {
+    triggerHaptic(6);
     setPrefs((prev) => savePrefs({ ...prev, compactGrid: !prev.compactGrid }));
   };
 
@@ -387,6 +411,7 @@ export function NavToolsShell() {
   };
 
   const handleStepTz = (delta: number) => {
+    triggerHaptic(6);
     setTzOffset((prev) => saveTzOffset(prev + delta));
   };
 
@@ -449,7 +474,10 @@ export function NavToolsShell() {
           watchMode={watchMode}
           isFullscreen={isFullscreen}
           onMinimizeToDashboard={minimizeToDashboard}
-          onSelectPrimary={(id) => setActivePrimaryId(id)}
+          onSelectPrimary={(id) => {
+            triggerHaptic(6);
+            setActivePrimaryId(id);
+          }}
           onCloseSession={(id) => closeSession(id, true)}
           onToggleSplit={(id) => {
             if (id && !runningIds.includes(id)) {
@@ -462,7 +490,7 @@ export function NavToolsShell() {
           onToggleFullscreen={toggleFullscreen}
         />
       ) : (
-        <div className="flex min-h-screen flex-col bg-background">
+        <div className="flex min-h-dvh flex-col bg-background">
           <Header
             vessel={vessel}
             tzOffset={tzOffset}
@@ -477,14 +505,21 @@ export function NavToolsShell() {
             onToggleFullscreen={toggleFullscreen}
           />
 
-          <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-6 py-8">
-            {/* Active Sessions Strip */}
+          <main
+            onTouchStart={handleMainTouchStart}
+            onTouchEnd={handleMainTouchEnd}
+            className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 py-5 sm:gap-6 sm:px-6 sm:py-8"
+          >
+            {/* Active Sessions Strip (Horizontal momentum scroll on mobile too) */}
             {runningIds.length > 0 && (
-              <div className="hidden flex-wrap items-center justify-between gap-2 md:flex">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <div
+                data-no-swipe
+                className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto"
+              >
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="mr-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                     <span className="size-1.5 rounded-full bg-emerald-400" />
-                    Running
+                    <span className="hidden sm:inline">Running</span>
                   </span>
                   {runningIds.map((id) => {
                     const tool = TOOLS_REGISTRY.find((t) => t.id === id);
@@ -501,7 +536,7 @@ export function NavToolsShell() {
                             openAppById(id);
                           }
                         }}
-                        className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-muted/70 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                        className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-muted/70 px-2.5 py-1 text-xs font-medium text-foreground transition-all active:scale-95 hover:bg-accent"
                       >
                         <ToolIcon
                           iconKey={tool.iconKey}
@@ -516,7 +551,7 @@ export function NavToolsShell() {
                             e.stopPropagation();
                             closeSession(id, false);
                           }}
-                          className="ml-0.5 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                          className="-mr-1 ml-0.5 flex size-6 items-center justify-center rounded-md text-muted-foreground active:bg-muted hover:text-foreground"
                         >
                           <X className="size-3" />
                         </button>
@@ -528,59 +563,88 @@ export function NavToolsShell() {
                   variant="ghost"
                   size="xs"
                   onClick={closeAllSessions}
-                  className="text-muted-foreground"
+                  className="shrink-0 text-muted-foreground active:scale-95"
                 >
                   Close all
                 </Button>
               </div>
             )}
 
-            {/* Category Filter Tabs & Search Toolbar */}
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-              <div className="inline-flex flex-wrap items-center gap-0.5 self-start rounded-lg bg-muted/60 p-1">
-                {categoryTabs.map((tab) => {
-                  const active = category === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setCategory(tab.id)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all",
-                        active
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {tab.dotClass && (
-                        <span
-                          className={cn(
-                            "size-2 shrink-0 rounded-full",
-                            tab.dotClass
-                          )}
-                        />
-                      )}
-                      <span>{tab.label}</span>
-                      <span className="font-mono text-[11px] text-muted-foreground/75">
-                        {tab.count}
-                      </span>
-                    </button>
-                  );
-                })}
+            {/* Category Filter Tabs (Native single-row momentum scroll on mobile) & Search */}
+            <div className="flex flex-col-reverse justify-between gap-3 sm:flex-row sm:items-center sm:gap-4">
+              <div
+                data-no-swipe
+                className="no-scrollbar -mx-4 flex items-center overflow-x-auto px-4 sm:mx-0 sm:px-0"
+              >
+                <div className="inline-flex shrink-0 items-center gap-0.5 rounded-xl bg-muted/60 p-1">
+                  {categoryTabs.map((tab) => {
+                    const active = category === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={(e) => {
+                          triggerHaptic(6);
+                          setCategory(tab.id);
+                          e.currentTarget.scrollIntoView({
+                            behavior: "smooth",
+                            inline: "center",
+                            block: "nearest",
+                          });
+                        }}
+                        className={cn(
+                          "inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all active:scale-95",
+                          active
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {tab.dotClass && (
+                          <span
+                            className={cn(
+                              "size-2 shrink-0 rounded-full",
+                              tab.dotClass
+                            )}
+                          />
+                        )}
+                        <span>{tab.label}</span>
+                        <span className="font-mono text-[11px] text-muted-foreground/75">
+                          {tab.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
+              {/* Search Input (16px on mobile via CSS prevents iOS zoom, clear X button on mobile) */}
               <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground sm:left-2.5 sm:size-3.5" />
                 <Input
                   ref={searchInputRef}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search tools..."
-                  className="h-8 bg-muted/40 pl-8 pr-14 text-xs"
+                  enterKeyHint="go"
+                  className="h-10 rounded-xl bg-muted/40 pl-9 pr-14 sm:h-8 sm:rounded-lg sm:pl-8 sm:text-xs"
                 />
-                <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                  Ctrl K
-                </kbd>
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      triggerHaptic(5);
+                      setSearchQuery("");
+                    }}
+                    className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground active:scale-90 hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                ) : (
+                  <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
+                    Ctrl K
+                  </kbd>
+                )}
               </div>
             </div>
 
@@ -591,7 +655,7 @@ export function NavToolsShell() {
                   No tools found{searchQuery ? ` for "${searchQuery}"` : ""}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Press Esc to clear search or switch category.
+                  Swipe or tap another category, or clear search.
                 </p>
               </div>
             ) : (
@@ -600,7 +664,7 @@ export function NavToolsShell() {
                   "grid w-full",
                   prefs.compactGrid
                     ? "grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
-                    : "grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                    : "grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3"
                 )}
               >
                 {filteredTools.map((tool: NavToolDef, idx: number) => {
@@ -622,7 +686,7 @@ export function NavToolsShell() {
                         }
                       }}
                       className={cn(
-                        "cursor-pointer bg-card/60 px-4 py-4 transition-colors hover:bg-card hover:ring-foreground/20",
+                        "cursor-pointer bg-card/60 px-4 py-3.5 transition-all duration-150 ease-out active:scale-[0.98] active:bg-card hover:bg-card hover:ring-foreground/20 sm:py-4",
                         prefs.compactGrid && "px-3.5 py-3",
                         isFirstMatch && "bg-card ring-foreground/30"
                       )}
@@ -651,6 +715,7 @@ export function NavToolsShell() {
                               )}
                             </div>
 
+                            {/* Generous 36px touch target on mobile without expanding card layout */}
                             <button
                               type="button"
                               aria-label={isPinned ? "Unpin tool" : "Pin tool"}
@@ -660,10 +725,10 @@ export function NavToolsShell() {
                                 togglePin(tool.id);
                               }}
                               className={cn(
-                                "shrink-0 rounded-md p-1 transition-opacity hover:bg-muted hover:text-foreground",
+                                "-m-1.5 flex size-8 shrink-0 items-center justify-center rounded-lg transition-all active:scale-90 hover:bg-muted hover:text-foreground",
                                 isPinned
                                   ? "text-amber-400 opacity-100"
-                                  : "text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100"
+                                  : "text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-45"
                               )}
                             >
                               <Pin
@@ -689,28 +754,28 @@ export function NavToolsShell() {
             )}
           </main>
 
-          {/* Minimalist Footer */}
-          <footer className="border-t py-5">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 text-xs text-muted-foreground">
+          {/* Minimalist Safe-Area Footer */}
+          <footer className="border-t pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 text-xs text-muted-foreground sm:px-6">
               <div className="flex items-center gap-2">
                 <span className="font-medium text-foreground">NavTools</span>
                 <span>v1.06</span>
                 <span>·</span>
                 <span>Vladyslav Sokol</span>
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3 sm:gap-4">
                 <span className="font-mono text-[11px]">{storageBadge}</span>
                 <button
                   type="button"
                   onClick={() => setVesselModalOpen(true)}
-                  className="transition-colors hover:text-foreground"
+                  className="py-1 transition-colors active:opacity-70 hover:text-foreground"
                 >
                   Vessel
                 </button>
                 <button
                   type="button"
                   onClick={() => setBackupModalOpen(true)}
-                  className="transition-colors hover:text-foreground"
+                  className="py-1 transition-colors active:opacity-70 hover:text-foreground"
                 >
                   Backup
                 </button>
@@ -726,6 +791,7 @@ export function NavToolsShell() {
         onOpenChange={setVesselModalOpen}
         vessel={vessel}
         onSave={(next, forceOverwrite) => {
+          triggerHaptic(10);
           const saved = saveVesselProfile(next, forceOverwrite);
           setVessel(saved);
           refreshStorageStats();
@@ -748,13 +814,13 @@ export function NavToolsShell() {
         onChangeTz={handleChangeTz}
       />
 
-      {/* Minimal Toast */}
+      {/* Safe-Area Aware Minimal Toast */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
           className={cn(
-            "fixed bottom-5 right-5 z-50 rounded-lg bg-popover px-3.5 py-2 text-xs font-medium text-popover-foreground shadow-lg ring-1 ring-foreground/10",
+            "fixed right-4 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-4 z-50 rounded-xl bg-popover px-4 py-2.5 text-center text-xs font-medium text-popover-foreground shadow-lg ring-1 ring-foreground/10 sm:left-auto sm:right-5 sm:text-left",
             toast.type === "error" &&
               "bg-destructive text-destructive-foreground"
           )}
